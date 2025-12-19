@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]==0.22.0
+paddlepaddle
+paddleocr
+python-multipart
+opencv-python-headless
+Pillow
+numpy
