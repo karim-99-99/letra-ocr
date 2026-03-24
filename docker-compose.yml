@@ -1,0 +1,25 @@
+# Smart Notebook OCR — standalone (this repo).
+# Listens on http://localhost:9000. Point the backend’s OCR_SERVICE_URL here.
+
+services:
+  ocr-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sn_ocr_service
+    restart: always
+    ports:
+      - "9000:9000"
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ocr_models:/root/.paddleocr
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  ocr_models:

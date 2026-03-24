@@ -120,6 +120,70 @@ def get_ocr_model():
         print("PaddleOCR model loaded successfully!")
     return _ocr_model
 
+
+def extract_lines_from_paddle_result(result, min_confidence: float) -> tuple[list, str, float, int]:
+    """
+    PaddleOCR return shape differs by version:
+    - Classic: result = [[ [box, (text, score)], ... ]]  (per image)
+    - New / PaddleX-style: result = [{ 'rec_texts': [...], 'rec_scores': [...] }, ...]
+    """
+    lines: list = []
+    full_text = ""
+    total_confidence = 0.0
+    processed_lines = 0
+
+    if not result:
+        return lines, full_text, 0.0, 0
+
+    first = result[0] if isinstance(result, (list, tuple)) and len(result) > 0 else result
+
+    # Dict-style (newer pipelines)
+    if isinstance(first, dict):
+        rec_texts = first.get("rec_texts") or first.get("text") or []
+        rec_scores = first.get("rec_scores") or first.get("score") or []
+        if not isinstance(rec_texts, (list, tuple)):
+            rec_texts = []
+        if not isinstance(rec_scores, (list, tuple)):
+            rec_scores = []
+        for idx, text in enumerate(rec_texts):
+            if text is None:
+                continue
+            text = str(text).strip()
+            confidence = float(rec_scores[idx]) if idx < len(rec_scores) else 0.0
+            if text and confidence >= min_confidence:
+                lines.append({"text": text, "confidence": round(confidence, 3)})
+                full_text += text + "\n"
+                total_confidence += confidence
+                processed_lines += 1
+        return lines, full_text.strip(), total_confidence, processed_lines
+
+    # List-style (classic ocr.ocr output)
+    if isinstance(first, list):
+        for item in first:
+            if not item or not isinstance(item, (list, tuple)) or len(item) < 2:
+                continue
+            text_part = item[1]
+            text = ""
+            confidence = 0.0
+            if isinstance(text_part, (list, tuple)) and len(text_part) >= 2:
+                text = str(text_part[0] or "").strip()
+                try:
+                    confidence = float(text_part[1])
+                except (TypeError, ValueError):
+                    confidence = 0.0
+            elif isinstance(text_part, str):
+                text = text_part.strip()
+                confidence = 1.0
+            if text and confidence >= min_confidence:
+                lines.append({"text": text, "confidence": round(confidence, 3)})
+                full_text += text + "\n"
+                total_confidence += confidence
+                processed_lines += 1
+        return lines, full_text.strip(), total_confidence, processed_lines
+
+    print(f"Unexpected OCR result type: {type(first)}")
+    return lines, full_text, 0.0, 0
+
 @app.get("/")
 async def root():
     return {
@@ -194,40 +258,18 @@ async def ocr_image(
             # Get OCR model (lazy loaded)
             ocr_model = get_ocr_model()
             
-            # Run OCR
+            # Run OCR (cls=True matches use_angle_cls for classic API)
             print(f"Running OCR on: {image_path}")
-            result = ocr_model.ocr(image_path)
-            
-            # Extract text from OCR result
-            # PaddleOCR with PaddleX returns: [{'rec_texts': [...], 'rec_scores': [...], ...}]
-            lines = []
-            full_text = ""
-            total_confidence = 0.0
-            processed_lines = 0
-            
-            if result and len(result) > 0:
-                # Extract recognized texts from the result dictionary
-                rec_texts = result[0].get('rec_texts', [])
-                rec_scores = result[0].get('rec_scores', [])
-                
-                print(f"Found {len(rec_texts)} text lines")
-                
-                for idx, text in enumerate(rec_texts):
-                    confidence = rec_scores[idx] if idx < len(rec_scores) else 0.0
-                    print(f"Line {idx}: {text} (confidence: {confidence:.2f})")
-                    
-                    # Filter by confidence threshold
-                    if text and text.strip() and confidence >= min_confidence:
-                        lines.append({
-                            "text": text,
-                            "confidence": round(confidence, 3)
-                        })
-                        full_text += text + "\n"
-                        total_confidence += confidence
-                        processed_lines += 1
-                    elif confidence < min_confidence:
-                        print(f"  Skipped (low confidence: {confidence:.2f})")
-            
+            try:
+                result = ocr_model.ocr(image_path, cls=True)
+            except TypeError:
+                result = ocr_model.ocr(image_path)
+
+            lines, full_text, total_confidence, processed_lines = extract_lines_from_paddle_result(
+                result, min_confidence
+            )
+            print(f"Parsed {processed_lines} lines above confidence {min_confidence}")
+
             avg_confidence = total_confidence / processed_lines if processed_lines > 0 else 0.0
             
             return {

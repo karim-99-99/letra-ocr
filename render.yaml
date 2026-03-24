@@ -1,0 +1,11 @@
+# Render Blueprint — OCR repo root (this folder).
+
+services:
+  - type: web
+    runtime: docker
+    name: smart-notebook-ocr
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"

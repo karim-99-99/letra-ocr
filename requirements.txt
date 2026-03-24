@@ -1,8 +1,13 @@
 fastapi
 uvicorn[standard]==0.22.0
-paddlepaddle
-paddleocr
+paddlepaddle==2.6.2
+paddleocr==2.7.3
 python-multipart
 opencv-python-headless
 Pillow
-numpy
+numpy<2.0
+shapely
+scikit-image
+pyclipper
+lmdb
+tqdm
