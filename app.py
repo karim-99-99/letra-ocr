@@ -196,6 +196,15 @@ async def root():
 async def health():
     return {"status": "healthy", "service": "ocr"}
 
+@app.post("/warm")
+async def warm_model():
+    """Pre-load PaddleOCR model into memory. Call after login to eliminate cold-start delay."""
+    try:
+        get_ocr_model()
+        return {"status": "ready"}
+    except Exception as e:
+        return {"status": "warming", "detail": str(e)}
+
 @app.post("/ocr")
 async def ocr_image(
     file: UploadFile = File(...),
